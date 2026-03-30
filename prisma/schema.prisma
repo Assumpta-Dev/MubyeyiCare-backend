@@ -1,0 +1,530 @@
+// MubyeyiCare Prisma schema
+// Smart maternal and child health assistant
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────────
+
+enum Language {
+  KINYARWANDA
+  ENGLISH
+  FRENCH
+}
+
+enum Role {
+  MOTHER
+  HEALTH_WORKER
+  ADMIN
+  NGO_PARTNER
+}
+
+enum PlanType {
+  FREE
+  PREMIUM
+}
+
+enum PregnancyStage {
+  FIRST_TRIMESTER
+  SECOND_TRIMESTER
+  THIRD_TRIMESTER
+  POSTPARTUM
+}
+
+enum ChildAgeGroup {
+  NEWBORN        // 0–1 month
+  INFANT         // 1–6 months
+  EARLY_INFANT   // 6–12 months
+  TODDLER        // 1–3 years
+  PRESCHOOL      // 3–5 years
+}
+
+enum MoodType {
+  HAPPY
+  SAD
+  STRESSED
+  ANXIOUS
+  NEUTRAL
+}
+
+enum AlertLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum PaymentGateway {
+  MTN_MOMO
+  AIRTEL_MONEY
+  CARD
+}
+
+enum TrendType {
+  HIGH_NAUSEA
+  POOR_FEEDING
+  LOW_WEIGHT_GAIN
+  HIGH_STRESS
+  MISSED_ANC
+  MALNUTRITION_RISK
+}
+
+// ─────────────────────────────────────────────
+// USER & AUTH
+// ─────────────────────────────────────────────
+
+model User {
+  id               String    @id @default(uuid())
+  phone            String    @unique
+  email            String?   @unique
+  passwordHash     String
+  role             Role      @default(MOTHER)
+  preferredLang    Language  @default(KINYARWANDA)
+  isVerified       Boolean   @default(false)
+  isActive         Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  // Relations
+  mother           Mother?
+  healthWorker     HealthWorker?
+  refreshTokens    RefreshToken[]
+  notifications    Notification[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
+
+// ─────────────────────────────────────────────
+// MOTHER PROFILE
+// ─────────────────────────────────────────────
+
+model Mother {
+  id               String          @id @default(uuid())
+  userId           String          @unique
+  firstName        String
+  lastName         String
+  dateOfBirth      DateTime
+  district         String
+  sector           String?
+  isAdolescent     Boolean         @default(false)  // age < 19
+  isUnplannedPreg  Boolean         @default(false)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  // Relations
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pregnancies      Pregnancy[]
+  children         Child[]
+  subscription     SubscriptionRecord?
+  transactions     Transaction[]
+  moodLogs         MoodLog[]
+  ancVisits        ANCVisit[]
+  mentalHealthSessions MentalHealthSession[]
+
+  @@map("mothers")
+}
+
+// ─────────────────────────────────────────────
+// PREGNANCY
+// ─────────────────────────────────────────────
+
+model Pregnancy {
+  id               String          @id @default(uuid())
+  motherId         String
+  estimatedDueDate DateTime
+  lastMenstrualPeriod DateTime?
+  currentStage     PregnancyStage  @default(FIRST_TRIMESTER)
+  isActive         Boolean         @default(true)
+  isHighRisk       Boolean         @default(false)
+  deliveredAt      DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  // Relations
+  mother           Mother          @relation(fields: [motherId], references: [id], onDelete: Cascade)
+  symptoms         SymptomLog[]
+  ancVisits        ANCVisit[]
+  healthAlerts     HealthAlert[]
+
+  @@map("pregnancies")
+}
+
+model ANCVisit {
+  id           String    @id @default(uuid())
+  motherId     String
+  pregnancyId  String
+  visitNumber  Int       // 1 to 4+
+  visitDate    DateTime
+  facilityName String?
+  notes        String?
+  createdAt    DateTime  @default(now())
+
+  mother       Mother    @relation(fields: [motherId], references: [id])
+  pregnancy    Pregnancy @relation(fields: [pregnancyId], references: [id])
+
+  @@map("anc_visits")
+}
+
+// ─────────────────────────────────────────────
+// CHILD PROFILE
+// ─────────────────────────────────────────────
+
+model Child {
+  id           String        @id @default(uuid())
+  motherId     String
+  firstName    String
+  dateOfBirth  DateTime
+  gender       String        // MALE | FEMALE
+  ageGroup     ChildAgeGroup @default(NEWBORN)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  // Relations
+  mother       Mother        @relation(fields: [motherId], references: [id], onDelete: Cascade)
+  growthRecords GrowthRecord[]
+  feedingLogs  FeedingLog[]
+  activityLogs ActivityLog[]
+  healthAlerts HealthAlert[]
+  cryAnalyses  CryAnalysis[]
+
+  @@map("children")
+}
+
+// ─────────────────────────────────────────────
+// GROWTH TRACKING
+// ─────────────────────────────────────────────
+
+model GrowthRecord {
+  id           String    @id @default(uuid())
+  childId      String
+  recordedAt   DateTime  @default(now())
+  weightKg     Float?
+  heightCm     Float?
+  headCircumferenceCm Float?
+  muacCm       Float?    // mid-upper arm circumference
+  isStunted    Boolean?
+  isWasted     Boolean?
+  notes        String?
+
+  child        Child     @relation(fields: [childId], references: [id], onDelete: Cascade)
+
+  @@map("growth_records")
+}
+
+// ─────────────────────────────────────────────
+// FEEDING / NUTRITION
+// ─────────────────────────────────────────────
+
+model FeedingLog {
+  id              String    @id @default(uuid())
+  childId         String
+  loggedAt        DateTime  @default(now())
+  feedingType     String    // BREASTFEED | FORMULA | COMPLEMENTARY
+  durationMinutes Int?
+  foodItems       String[]  // e.g. ["porridge", "mashed banana"]
+  notes           String?
+
+  child           Child     @relation(fields: [childId], references: [id], onDelete: Cascade)
+
+  @@map("feeding_logs")
+}
+
+model NutritionTip {
+  id           String        @id @default(uuid())
+  ageGroup     ChildAgeGroup
+  stage        PregnancyStage?
+  titleKin     String
+  titleEn      String
+  titleFr      String
+  contentKin   String
+  contentEn    String
+  contentFr    String
+  isActive     Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+
+  @@map("nutrition_tips")
+}
+
+// ─────────────────────────────────────────────
+// SYMPTOM LOGGING & ALERTS
+// ─────────────────────────────────────────────
+
+model SymptomLog {
+  id           String     @id @default(uuid())
+  pregnancyId  String
+  loggedAt     DateTime   @default(now())
+  symptoms     String[]   // e.g. ["bleeding", "pain", "nausea"]
+  severity     AlertLevel @default(LOW)
+  notes        String?
+
+  pregnancy    Pregnancy  @relation(fields: [pregnancyId], references: [id], onDelete: Cascade)
+  alert        HealthAlert?
+
+  @@map("symptom_logs")
+}
+
+model HealthAlert {
+  id           String     @id @default(uuid())
+  pregnancyId  String?
+  childId      String?
+  symptomLogId String?    @unique
+  alertLevel   AlertLevel
+  message      String
+  isResolved   Boolean    @default(false)
+  resolvedAt   DateTime?
+  createdAt    DateTime   @default(now())
+
+  pregnancy    Pregnancy? @relation(fields: [pregnancyId], references: [id])
+  child        Child?     @relation(fields: [childId], references: [id])
+  symptomLog   SymptomLog? @relation(fields: [symptomLogId], references: [id])
+
+  @@map("health_alerts")
+}
+
+// ─────────────────────────────────────────────
+// MENTAL HEALTH
+// ─────────────────────────────────────────────
+
+model MoodLog {
+  id         String    @id @default(uuid())
+  motherId   String
+  loggedAt   DateTime  @default(now())
+  mood       MoodType
+  notes      String?
+
+  mother     Mother    @relation(fields: [motherId], references: [id], onDelete: Cascade)
+
+  @@map("mood_logs")
+}
+
+model MentalHealthSession {
+  id           String    @id @default(uuid())
+  motherId     String
+  trigger      String    // e.g. "UNPLANNED_PREGNANCY" | "HIGH_STRESS"
+  exerciseType String    // e.g. "BREATHING" | "AFFIRMATION"
+  contentKin   String
+  contentEn    String
+  completedAt  DateTime?
+  createdAt    DateTime  @default(now())
+
+  mother       Mother    @relation(fields: [motherId], references: [id], onDelete: Cascade)
+
+  @@map("mental_health_sessions")
+}
+
+// ─────────────────────────────────────────────
+// ACTIVITY LOG (child)
+// ─────────────────────────────────────────────
+
+model ActivityLog {
+  id           String    @id @default(uuid())
+  childId      String
+  loggedAt     DateTime  @default(now())
+  activityType String    // SLEEP | PLAY | CRY | BATH
+  durationMins Int?
+  notes        String?
+
+  child        Child     @relation(fields: [childId], references: [id], onDelete: Cascade)
+
+  @@map("activity_logs")
+}
+
+// ─────────────────────────────────────────────
+// SENSOR DATA (Camera / Microphone)
+// ─────────────────────────────────────────────
+
+model CryAnalysis {
+  id              String    @id @default(uuid())
+  childId         String
+  analyzedAt      DateTime  @default(now())
+  rawAudioRef     String?   // path/URL to stored audio (optional)
+  detectedPattern String?   // HUNGRY | PAIN | TIRED | UNKNOWN
+  confidence      Float?    // 0.0 – 1.0
+  notes           String?
+
+  child           Child     @relation(fields: [childId], references: [id], onDelete: Cascade)
+
+  @@map("cry_analyses")
+}
+
+model HeartRateRecord {
+  id           String    @id @default(uuid())
+  motherId     String
+  measuredAt   DateTime  @default(now())
+  bpm          Int
+  method       String    @default("CAMERA_FLASH")  // CAMERA_FLASH | MANUAL
+  isAnomaly    Boolean   @default(false)
+
+  @@map("heart_rate_records")
+}
+
+// ─────────────────────────────────────────────
+// MONETIZATION: SUBSCRIPTION & PAYMENTS
+// ─────────────────────────────────────────────
+
+model SubscriptionRecord {
+  id             String         @id @default(uuid())
+  motherId       String         @unique
+  planType       PlanType       @default(FREE)
+  feature        String?        // e.g. "SPECIALIST_CHAT" | "VIDEO_TUTORIAL"
+  startedAt      DateTime       @default(now())
+  expiryDate     DateTime?
+  autoRenew      Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  mother         Mother         @relation(fields: [motherId], references: [id], onDelete: Cascade)
+  transactions   Transaction[]
+
+  @@map("subscription_records")
+}
+
+model Transaction {
+  id             String          @id @default(uuid())
+  motherId       String
+  subscriptionId String?
+  amount         Float           // in RWF
+  currency       String          @default("RWF")
+  paymentGateway PaymentGateway
+  externalRef    String?         // MNO transaction ID
+  status         PaymentStatus   @default(PENDING)
+  featureUnlocked String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  mother         Mother          @relation(fields: [motherId], references: [id])
+  subscription   SubscriptionRecord? @relation(fields: [subscriptionId], references: [id])
+
+  @@map("transactions")
+}
+
+// ─────────────────────────────────────────────
+// B2G / B2B: PUBLIC HEALTH INSIGHTS
+// ─────────────────────────────────────────────
+
+model InsightReport {
+  id           String     @id @default(uuid())
+  regionId     String     // district code
+  regionName   String
+  trendType    TrendType
+  alertLevel   AlertLevel
+  affectedCount Int
+  summary      String
+  rawData      Json?
+  generatedAt  DateTime   @default(now())
+  resolvedAt   DateTime?
+  isPublished  Boolean    @default(false)
+
+  @@map("insight_reports")
+}
+
+// ─────────────────────────────────────────────
+// HEALTH WORKERS & SPECIALISTS
+// ─────────────────────────────────────────────
+
+model HealthWorker {
+  id           String    @id @default(uuid())
+  userId       String    @unique
+  firstName    String
+  lastName     String
+  specialization String?
+  facilityName String?
+  district     String?
+  isAvailable  Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chatSessions ChatSession[]
+
+  @@map("health_workers")
+}
+
+model ChatSession {
+  id             String    @id @default(uuid())
+  motherId       String
+  healthWorkerId String
+  startedAt      DateTime  @default(now())
+  endedAt        DateTime?
+  isPremium      Boolean   @default(true)
+  messages       ChatMessage[]
+
+  healthWorker   HealthWorker @relation(fields: [healthWorkerId], references: [id])
+
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id           String      @id @default(uuid())
+  sessionId    String
+  senderRole   Role
+  content      String
+  sentAt       DateTime    @default(now())
+
+  session      ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@map("chat_messages")
+}
+
+// ─────────────────────────────────────────────
+// NOTIFICATIONS
+// ─────────────────────────────────────────────
+
+model Notification {
+  id           String    @id @default(uuid())
+  userId       String
+  title        String
+  body         String
+  type         String    // ANC_REMINDER | ALERT | TIP | PROMO
+  isRead       Boolean   @default(false)
+  sentAt       DateTime  @default(now())
+
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+// ─────────────────────────────────────────────
+// HEALTH TIPS (weekly tips - free tier)
+// ─────────────────────────────────────────────
+
+model HealthTip {
+  id           String          @id @default(uuid())
+  weekNumber   Int?            // Pregnancy week
+  ageGroup     ChildAgeGroup?
+  titleKin     String
+  titleEn      String
+  titleFr      String
+  contentKin   String
+  contentEn    String
+  contentFr    String
+  isPremium    Boolean         @default(false)
+  createdAt    DateTime        @default(now())
+
+  @@map("health_tips")
+}
